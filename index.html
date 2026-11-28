@@ -119,7 +119,6 @@
     <script>
         const STORAGE_KEY = "amari_bachat_suraksha_v39";
         const SESSION_KEY = "amari_bachat_session_v3";
-        const DEFAULT_MEMBER_PHOTO = "https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=150";
         const DEFAULT_MONTHLY_SAVING = 500;
         const MAX_ACTIVITY_LOGS = 500;
         const ADMIN_LOCK_TIMEOUT_MS = 30 * 60 * 1000;
@@ -157,10 +156,10 @@
             },
             completedCycles: [],
             members: [
-                { id: 1, name: "Aarav Sharma", age: 28, phone: "9876543210", pin: "1111", monthlyAmount: 500, photo: "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150", joinMonth: "2026-01" },
-                { id: 2, name: "Rohan Verma", age: 32, phone: "9876543211", pin: "2222", monthlyAmount: 500, photo: "https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=150", joinMonth: "2026-01" },
-                { id: 3, name: "Amit Patel", age: 25, phone: "9876543212", pin: "3333", monthlyAmount: 500, photo: "https://images.unsplash.com/photo-1500648767791-00dcc994a43e?w=150", joinMonth: "2026-02" },
-                { id: 4, name: "Priya Singh", age: 29, phone: "9876543213", pin: "4444", monthlyAmount: 500, photo: "https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=150", joinMonth: "2026-02" }
+                { id: 1, name: "Aarav Sharma", phone: "9876543210", pin: "1111", monthlyAmount: 500, joinMonth: "2026-01" },
+                { id: 2, name: "Rohan Verma", phone: "9876543211", pin: "2222", monthlyAmount: 500, joinMonth: "2026-01" },
+                { id: 3, name: "Amit Patel", phone: "9876543212", pin: "3333", monthlyAmount: 500, joinMonth: "2026-02" },
+                { id: 4, name: "Priya Singh", phone: "9876543213", pin: "4444", monthlyAmount: 500, joinMonth: "2026-02" }
             ],
             savings: {},
             loans: [],
@@ -169,7 +168,6 @@
             activityLogs: []
         };
 
-        let pendingMemberPhotoDataUrl = DEFAULT_MEMBER_PHOTO;
         let activeRepaymentHistoryLoanId = null;
         let activityFilterCategory = "ALL";
         let activitySearchQuery = "";
@@ -304,16 +302,6 @@
             }
         }
 
-        function sanitizePhotoUrl(rawUrl) {
-            if (!rawUrl || typeof rawUrl !== "string") return DEFAULT_MEMBER_PHOTO;
-            let cleaned = rawUrl.trim().replace(/^["']+|["']+$/g, "").trim();
-            if (!cleaned) return DEFAULT_MEMBER_PHOTO;
-            if (cleaned.startsWith("http://") || cleaned.startsWith("https://") || cleaned.startsWith("data:image/")) {
-                return cleaned;
-            }
-            return DEFAULT_MEMBER_PHOTO;
-        }
-
         function escapeAttr(str) {
             return String(str || "")
                 .replace(/&/g, "&amp;")
@@ -444,6 +432,15 @@
             const copy = { ...obj };
             delete copy.paymentSettings;
             delete copy.whatsappTemplates;
+            if (Array.isArray(copy.members)) {
+                copy.members = copy.members.map(m => {
+                    if (!m || typeof m !== "object") return m;
+                    const cleanM = { ...m };
+                    delete cleanM.photo;
+                    delete cleanM.age;
+                    return cleanM;
+                });
+            }
             return copy;
         }
 
@@ -583,11 +580,11 @@
             });
 
             appData.members.forEach((m, idx) => {
-                if (!m.age) m.age = 30;
+                delete m.photo;
+                delete m.age;
                 if (!m.pin) m.pin = String(1111 + idx);
                 const parsedAmt = parseFloat(m.monthlyAmount);
                 m.monthlyAmount = !isNaN(parsedAmt) && parsedAmt > 0 ? parsedAmt : DEFAULT_MONTHLY_SAVING;
-                m.photo = sanitizePhotoUrl(m.photo);
                 if (!m.joinMonth) m.joinMonth = appData.cycleConfig.startMonth || "2026-01";
             });
         }
@@ -1782,14 +1779,23 @@
         }
 
         function exportBackupJSON() {
-            const dataStr = "data:text/json;charset=utf-8," + encodeURIComponent(JSON.stringify(getSharedPayload(), null, 2));
-            const dlAnchor = document.createElement('a');
-            dlAnchor.setAttribute("href", dataStr);
-            dlAnchor.setAttribute("download", `Amari_Bachat_Suraksha_Backup_${new Date().toISOString().split('T')[0]}.json`);
+            const jsonText = JSON.stringify(getSharedPayload(), null, 2);
+            const fileName = `Amari_Bachat_Suraksha_Backup_${new Date().toISOString().split('T')[0]}.json`;
+            const blob = new Blob([jsonText], { type: "application/json" });
+            const url = URL.createObjectURL(blob);
+
+            const dlAnchor = document.createElement("a");
+            dlAnchor.href = url;
+            dlAnchor.download = fileName;
             document.body.appendChild(dlAnchor);
             dlAnchor.click();
-            dlAnchor.remove();
+
+            setTimeout(() => {
+                document.body.removeChild(dlAnchor);
+                URL.revokeObjectURL(url);
+            }, 1500);
         }
+        window.exportBackupJSON = exportBackupJSON;
 
         function importBackupJSON() {
             if (!isMainAdminUser()) { alert('Sirf Main Admin hi backup restore kar sakta hai!'); return; }
@@ -1844,7 +1850,6 @@
                 return {
                     "#": idx + 1,
                     "Member Name": m.name,
-                    "Age": m.age,
                     "Mobile Phone": m.phone,
                     "Current Monthly Rate (Rs)": getMemberMonthlyRate(m),
                     "Join Month": formatMonthMMYYYY(m.joinMonth || "2026-01"),
@@ -2139,18 +2144,14 @@
                 let memberPenalties = appData.expenses.filter(e => e.title.includes(memberName) && e.type === 'Income').reduce((s, e) => s + e.amount, 0);
                 let currentMonthStatus = checkMemberPaidStatus(memberObj.id, appData.currentMonth);
                 let memberCurrentRate = getMemberMonthlyRate(memberObj);
-                let safePhoto = escapeAttr(sanitizePhotoUrl(memberObj.photo));
                 const loanContactName = escapeAttr(getLoanContactAdminName());
 
                 return `
                     <div class="space-y-6">
                         <div class="bg-slate-900/60 border border-slate-800 p-6 rounded-2xl shadow-xl flex flex-wrap justify-between items-center gap-4">
-                            <div class="flex items-center gap-4">
-                                <img src="${safePhoto}" alt="" style="width:64px;height:64px;min-width:64px;min-height:64px;object-fit:cover;border-radius:9999px;" class="w-16 h-16 rounded-full object-cover border-2 border-emerald-500 shrink-0">
-                                <div>
-                                    <h2 class="text-xl font-bold text-white">Namaste, ${escapeAttr(memberObj.name)}!</h2>
-                                    <p class="text-xs text-emerald-400 font-medium">Aapka Personal Saving & Loan Dashboard ('અમારી બચત | અમારી સુરક્ષા')</p>
-                                </div>
+                            <div>
+                                <h2 class="text-xl font-bold text-white">Namaste, ${escapeAttr(memberObj.name)}!</h2>
+                                <p class="text-xs text-emerald-400 font-medium">Aapka Personal Saving & Loan Dashboard ('અમારી બચત | અમારી સુરક્ષા')</p>
                             </div>
                         </div>
 
@@ -2444,8 +2445,7 @@
                         <table class="w-full text-left border-collapse">
                             <thead>
                                 <tr class="border-b border-slate-800 text-slate-400 text-xs uppercase">
-                                    <th class="p-3">Photo & Name</th>
-                                    <th class="p-3">Age</th>
+                                    <th class="p-3">Member Name</th>
                                     <th class="p-3">Phone</th>
                                     ${isMainAdmin ? `<th class="p-3">PIN</th>` : ''}
                                     <th class="p-3">Join Month</th>
@@ -2465,15 +2465,10 @@
                                         : (isPaid ? `PAID (₹${res.amountPaid})` : `PENDING (₹${currentRate})`);
 
                                     let totalAmount = savingsStats.memberAmountMap[m.id] || 0;
-                                    let safePhoto = escapeAttr(sanitizePhotoUrl(m.photo));
 
                                     return `
                                         <tr class="hover:bg-slate-800/40 transition">
-                                            <td class="p-3 flex items-center gap-3">
-                                                <img src="${safePhoto}" alt="" style="width:40px;height:40px;min-width:40px;min-height:40px;object-fit:cover;border-radius:9999px;" class="w-10 h-10 rounded-full object-cover border border-emerald-500/30 shrink-0">
-                                                <span class="font-semibold text-white">${escapeAttr(m.name)}</span>
-                                            </td>
-                                            <td class="p-3 text-slate-300">${m.age || 'N/A'} yrs</td>
+                                            <td class="p-3 font-semibold text-white">${escapeAttr(m.name)}</td>
                                             <td class="p-3 text-slate-300">${escapeAttr(m.phone)}</td>
                                             ${isMainAdmin ? `<td class="p-3 font-mono text-amber-300 text-xs">${escapeAttr(m.pin || '1234')}</td>` : ''}
                                             <td class="p-3 text-indigo-300 text-xs font-medium">${formatMonthMMYYYY(m.joinMonth || '2026-01')}</td>
@@ -2514,7 +2509,7 @@
                     </div>
                 </div>
 
-                <!-- Member Add / Edit Modal (File Manager Photo Picker) -->
+                <!-- Member Add / Edit Modal -->
                 <div id="memberModal" class="hidden fixed inset-0 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4 z-50 animate-fade-in">
                     <div class="bg-slate-900 border border-slate-800 p-6 rounded-3xl w-full max-w-md space-y-4 shadow-2xl animate-scale-in">
                         <h3 id="memberModalTitle" class="text-lg font-bold text-white">Add New Member</h3>
@@ -2523,11 +2518,7 @@
                             <label class="text-xs text-slate-300 mb-1 block">Full Name</label>
                             <input type="text" id="memberInputName" placeholder="Full Name" class="w-full bg-slate-800 border border-slate-700 rounded-xl px-4 py-2 text-sm text-white focus:outline-none">
                         </div>
-                        <div class="grid grid-cols-3 gap-3">
-                            <div>
-                                <label class="text-xs text-slate-300 mb-1 block">Age (Umar)</label>
-                                <input type="number" id="memberInputAge" placeholder="e.g. 28" class="w-full bg-slate-800 border border-slate-700 rounded-xl px-4 py-2 text-sm text-white focus:outline-none">
-                            </div>
+                        <div class="grid grid-cols-2 gap-3">
                             <div>
                                 <label class="text-xs text-slate-300 mb-1 block">Mobile Number</label>
                                 <input type="text" id="memberInputPhone" placeholder="Mobile" class="w-full bg-slate-800 border border-slate-700 rounded-xl px-4 py-2 text-sm text-white focus:outline-none">
@@ -2547,16 +2538,6 @@
                                 <input type="month" id="memberInputJoinMonth" value="${escapeAttr(appData.cycleConfig.startMonth || '2026-01')}" class="w-full bg-slate-800 border border-slate-700 rounded-xl px-4 py-2 text-sm text-white focus:outline-none">
                             </div>
                         </div>
-                        <div>
-                            <label class="text-xs text-slate-300 mb-1.5 block">Profile Photo (File Manager / Gallery)</label>
-                            <div class="flex items-center gap-3 bg-slate-800/60 border border-slate-700 p-3 rounded-xl">
-                                <img id="memberPhotoPreview" src="${DEFAULT_MEMBER_PHOTO}" alt="" style="width:48px;height:48px;min-width:48px;min-height:48px;object-fit:cover;border-radius:9999px;" class="w-12 h-12 rounded-full object-cover border border-emerald-500/40 shrink-0">
-                                <div class="flex-grow">
-                                    <input type="file" id="memberInputPhotoFile" accept="image/*" onchange="handleMemberPhotoFileChange(this)" class="w-full text-xs text-slate-300 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-emerald-600 file:text-white hover:file:bg-emerald-500 cursor-pointer">
-                                    <span id="memberPhotoStatus" class="text-[11px] text-slate-400 block mt-1">File manager se photo chunein</span>
-                                </div>
-                            </div>
-                        </div>
                         <div class="flex justify-end gap-3 pt-2">
                             <button onclick="closeMemberModal()" class="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-xl text-sm">Cancel</button>
                             <button onclick="saveMemberData()" class="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-sm font-medium">Save Details</button>
@@ -2564,59 +2545,6 @@
                     </div>
                 </div>
             `;
-        }
-
-        function compressImageToAvatarDataUrl(file, maxSize = 220, quality = 0.78) {
-            return new Promise((resolve, reject) => {
-                const reader = new FileReader();
-                reader.onload = (ev) => {
-                    const img = new Image();
-                    img.onload = () => {
-                        const canvas = document.createElement("canvas");
-                        let width = img.width;
-                        let height = img.height;
-
-                        if (width > height) {
-                            if (width > maxSize) {
-                                height = Math.round((height * maxSize) / width);
-                                width = maxSize;
-                            }
-                        } else {
-                            if (height > maxSize) {
-                                width = Math.round((width * maxSize) / height);
-                                height = maxSize;
-                            }
-                        }
-
-                        canvas.width = Math.max(1, width);
-                        canvas.height = Math.max(1, height);
-                        const ctx = canvas.getContext("2d");
-                        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-                        resolve(canvas.toDataURL("image/jpeg", quality));
-                    };
-                    img.onerror = reject;
-                    img.src = ev.target.result;
-                };
-                reader.onerror = reject;
-                reader.readAsDataURL(file);
-            });
-        }
-
-        async function handleMemberPhotoFileChange(inputEl) {
-            const statusEl = document.getElementById("memberPhotoStatus");
-            const previewEl = document.getElementById("memberPhotoPreview");
-            if (!inputEl || !inputEl.files || inputEl.files.length === 0) return;
-
-            const file = inputEl.files[0];
-            if (statusEl) statusEl.innerText = "Processing photo...";
-            try {
-                const compressed = await compressImageToAvatarDataUrl(file, 220, 0.78);
-                pendingMemberPhotoDataUrl = compressed;
-                if (previewEl) previewEl.src = compressed;
-                if (statusEl) statusEl.innerText = `Selected: ${file.name}`;
-            } catch (err) {
-                if (statusEl) statusEl.innerText = "Photo load nahi ho saki, dobara try karein.";
-            }
         }
 
         function downloadMemberPassbookPDF(memberId) {
@@ -2656,7 +2584,7 @@
 
             doc.setTextColor(50, 50, 50);
             doc.setFontSize(11);
-            doc.text(`Member Name: ${m.name} (Age: ${m.age} yrs)`, 14, 44);
+            doc.text(`Member Name: ${m.name}`, 14, 44);
             doc.text(`Phone Number: ${m.phone}`, 14, 51);
             doc.text(`Join Month: ${formatMonthMMYYYY(m.joinMonth || '2026-01')} | Current Monthly Rate: Rs. ${getMemberMonthlyRate(m)}`, 14, 58);
             doc.text(`Total Personal Savings Accumulated: Rs. ${totalSavings} (${memberTotalPaidMonths} Months)`, 14, 65);
@@ -2770,35 +2698,22 @@
 
         function openMemberModal(id = null) {
             if (!isAnyAdminUser()) return;
-            const fileInput = document.getElementById('memberInputPhotoFile');
-            if (fileInput) fileInput.value = "";
-            const statusEl = document.getElementById('memberPhotoStatus');
-            const previewEl = document.getElementById('memberPhotoPreview');
 
             if (id) {
                 let m = appData.members.find(x => x.id === id);
-                const cleanPhoto = sanitizePhotoUrl(m.photo);
-                pendingMemberPhotoDataUrl = cleanPhoto;
                 document.getElementById('editMemberId').value = m.id;
                 document.getElementById('memberInputName').value = m.name;
-                document.getElementById('memberInputAge').value = m.age || 30;
                 document.getElementById('memberInputPhone').value = m.phone;
                 document.getElementById('memberInputPin').value = m.pin || "1234";
                 document.getElementById('memberInputMonthlyAmount').value = getMemberMonthlyRate(m);
-                if (previewEl) previewEl.src = cleanPhoto;
-                if (statusEl) statusEl.innerText = "Nayi photo badalne ke liye file chunein";
                 document.getElementById('memberInputJoinMonth').value = m.joinMonth || appData.cycleConfig.startMonth || "2026-01";
                 document.getElementById('memberModalTitle').innerText = "Edit Member Details";
             } else {
-                pendingMemberPhotoDataUrl = DEFAULT_MEMBER_PHOTO;
                 document.getElementById('editMemberId').value = "";
                 document.getElementById('memberInputName').value = "";
-                document.getElementById('memberInputAge').value = "";
                 document.getElementById('memberInputPhone').value = "";
                 document.getElementById('memberInputPin').value = "1234";
                 document.getElementById('memberInputMonthlyAmount').value = DEFAULT_MONTHLY_SAVING;
-                if (previewEl) previewEl.src = DEFAULT_MEMBER_PHOTO;
-                if (statusEl) statusEl.innerText = "File manager se photo chunein";
                 document.getElementById('memberInputJoinMonth').value = appData.currentMonth;
                 document.getElementById('memberModalTitle').innerText = "Add New Member";
             }
@@ -2811,11 +2726,9 @@
             if (!isAnyAdminUser()) return;
             let id = document.getElementById('editMemberId').value;
             let name = document.getElementById('memberInputName').value.trim();
-            let age = parseInt(document.getElementById('memberInputAge').value) || 25;
             let phone = document.getElementById('memberInputPhone').value.trim();
             let pin = document.getElementById('memberInputPin').value.trim() || "1234";
             let monthlyAmount = parseFloat(document.getElementById('memberInputMonthlyAmount').value);
-            let photo = sanitizePhotoUrl(pendingMemberPhotoDataUrl);
             let joinMonth = document.getElementById('memberInputJoinMonth').value || appData.cycleConfig.startMonth || "2026-01";
             
             if (!name || !phone || !pin) { alert('Naam, phone number aur PIN bharein.'); return; }
@@ -2826,18 +2739,18 @@
                 if (m) {
                     const prevName = m.name;
                     m.name = name; 
-                    m.age = age;
                     m.phone = phone; 
                     m.pin = pin;
                     m.monthlyAmount = monthlyAmount;
-                    m.photo = photo;
                     m.joinMonth = joinMonth;
+                    delete m.photo;
+                    delete m.age;
                     recordActivityLog("Member", `Updated member: ${prevName} -> ${name} (Phone: ${phone}, Monthly: ₹${monthlyAmount}, Join: ${formatMonthMMYYYY(joinMonth)})`);
                     alert(`Member "${name}" update ho gaya hai!`);
                 }
             } else {
                 let newId = appData.members.length > 0 ? Math.max(...appData.members.map(m => m.id)) + 1 : 1;
-                appData.members.push({ id: newId, name, age, phone, pin, monthlyAmount, photo, joinMonth });
+                appData.members.push({ id: newId, name, phone, pin, monthlyAmount, joinMonth });
                 recordActivityLog("Member", `Added new member: ${name} (Phone: ${phone}, Monthly: ₹${monthlyAmount}, Join: ${formatMonthMMYYYY(joinMonth)})`);
                 alert(`Naya member "${name}" add ho gaya hai!`);
             }
