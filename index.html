@@ -2,7 +2,7 @@
 <html lang="gu">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=1280, initial-scale=0.35, maximum-scale=3.0, user-scalable=yes">
+    <meta id="viewportMeta" name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=3.0, user-scalable=yes">
     <title>અમારી બચત | અમારી સુરક્ષા - Management Portal</title>
     <!-- Tailwind CSS CDN -->
     <script src="https://cdn.tailwindcss.com"></script>
@@ -599,11 +599,13 @@
         function applyViewModeLayout() {
             syncViewModeWithCurrentUser();
             const root = document.getElementById("app");
-            if (!root) return;
+            const vp = document.getElementById("viewportMeta");
             if (sessionState.viewMode === "desktop") {
-                root.className = "min-w-[1150px] max-w-7xl mx-auto px-4 py-6 animate-fade-in";
+                if (vp) vp.setAttribute("content", "width=1280, initial-scale=0.35, maximum-scale=3.0, user-scalable=yes");
+                if (root) root.className = "min-w-[1150px] max-w-7xl mx-auto px-4 py-6 animate-fade-in";
             } else {
-                root.className = "w-full max-w-7xl mx-auto px-4 py-6 animate-fade-in";
+                if (vp) vp.setAttribute("content", "width=device-width, initial-scale=1.0, maximum-scale=3.0, user-scalable=yes");
+                if (root) root.className = "w-full max-w-md mx-auto px-4 py-6 animate-fade-in";
             }
         }
 
