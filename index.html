@@ -32,7 +32,7 @@
         <span id="syncText" class="text-slate-300">Connecting to Cloud...</span>
     </div>
 
-    <div id="app" class="min-w-[1150px] max-w-7xl mx-auto px-4 py-6 animate-fade-in"></div>
+    <div id="app" class="w-full max-w-7xl mx-auto px-4 py-6 animate-fade-in"></div>
 
     <!-- Firebase SDK (Modular v11 via CDN) -->
     <script type="module">
@@ -126,9 +126,13 @@
         let sessionState = JSON.parse(sessionStorage.getItem(SESSION_KEY)) || {
             currentUser: null,
             activeTab: "dashboard",
-            viewMode: "desktop"
+            viewMode: "mobile"
         };
-        if (!sessionState.viewMode) sessionState.viewMode = "desktop";
+        if (sessionState.currentUser && sessionState.currentUser.role === "admin") {
+            sessionState.viewMode = "desktop";
+        } else {
+            sessionState.viewMode = "mobile";
+        }
         if (sessionState.activeTab === "deadline") sessionState.activeTab = "dashboard";
 
         const defaultAdminAccounts = [
@@ -460,7 +464,6 @@
             } else if (appData.adminAccounts && typeof appData.adminAccounts === "object") {
                 rawList = Object.values(appData.adminAccounts);
             }
-
             let accounts = rawList.length > 0
                 ? rawList.map((acc, idx) => ({
                     id: acc.id || (idx === 0 ? "main_admin" : `co_admin_${idx}`),
@@ -519,7 +522,6 @@
             delete appData.paymentSettings;
             delete appData.whatsappTemplates;
             normalizeAdminAccounts();
-
             if (!appData.cycleConfig || typeof appData.cycleConfig !== "object") {
                 appData.cycleConfig = { ...defaultSharedData.cycleConfig };
             }
@@ -532,7 +534,6 @@
                 startMonth: cStart,
                 targetMonths: cTarget
             };
-
             if (!Array.isArray(appData.completedCycles)) {
                 appData.completedCycles = [];
             }
@@ -591,7 +592,12 @@
 
         normalizeAppData();
 
+        function syncViewModeWithCurrentUser() {
+            sessionState.viewMode = (appData.currentUser && appData.currentUser.role === "admin") ? "desktop" : "mobile";
+        }
+
         function applyViewModeLayout() {
+            syncViewModeWithCurrentUser();
             const root = document.getElementById("app");
             if (!root) return;
             if (sessionState.viewMode === "desktop") {
@@ -599,12 +605,6 @@
             } else {
                 root.className = "w-full max-w-7xl mx-auto px-4 py-6 animate-fade-in";
             }
-        }
-
-        function toggleViewMode() {
-            sessionState.viewMode = sessionState.viewMode === "desktop" ? "mobile" : "desktop";
-            sessionStorage.setItem(SESSION_KEY, JSON.stringify(sessionState));
-            render();
         }
 
         function getSharedPayload() {
@@ -640,6 +640,7 @@
                     appData.adminAccounts = previousAccounts;
                 }
                 normalizeAppData();
+                syncViewModeWithCurrentUser();
 
                 if (appData.currentUser && appData.currentUser.role === "admin" && appData.currentUser.sessionToken) {
                     const cloudSess = cloudData.activeAdminSession;
@@ -647,6 +648,7 @@
                         const unlockedBy = (cloudSess && cloudSess.active && cloudSess.displayName) ? cloudSess.displayName : "Main Admin";
                         appData.currentUser = null;
                         sessionState.currentUser = null;
+                        sessionState.viewMode = "mobile";
                         sessionStorage.setItem(SESSION_KEY, JSON.stringify(sessionState));
                         loginErrorMessage = `Aapka session ${unlockedBy} dwara Emergency Unlock se band kar diya gaya hai.`;
                         showEmergencyUnlockButton = false;
@@ -680,6 +682,7 @@
 
         function saveSessionOnly() {
             sessionState.currentUser = appData.currentUser;
+            syncViewModeWithCurrentUser();
             if (sessionState.activeTab === "deadline") {
                 sessionState.activeTab = "dashboard";
                 appData.activeTab = "dashboard";
@@ -695,6 +698,7 @@
 
         function saveAppData() {
             normalizeAppData();
+            syncViewModeWithCurrentUser();
             if (appData.currentUser && appData.currentUser.role === "admin" && appData.activeAdminSession && appData.activeAdminSession.sessionToken === appData.currentUser.sessionToken) {
                 appData.activeAdminSession.lastActiveAt = Date.now();
             }
@@ -763,9 +767,7 @@
         }
 
         function renderLoginScreen() {
-            const isDesktopMode = sessionState.viewMode === "desktop";
             const activeCloudSess = getValidActiveAdminSession(appData.activeAdminSession);
-
             return `
                 <div class="min-h-[85vh] flex items-center justify-center animate-fade-in">
                     <div class="bg-slate-900/95 backdrop-blur-2xl border border-slate-800 p-8 rounded-3xl shadow-2xl w-full max-w-md text-center">
@@ -773,14 +775,7 @@
                             <i data-lucide="shield-check" class="w-12 h-12"></i>
                         </div>
                         <h1 class="text-2xl font-bold text-emerald-300 tracking-wide">અમારી બચત <span class="text-amber-400">|</span> અમારી સુરક્ષા</h1>
-                        <p class="text-slate-400 text-xs font-semibold uppercase tracking-widest mt-1 mb-4">Savings & Loan Management Portal</p>
-
-                        <div class="mb-5">
-                            <button onclick="toggleViewMode()" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium bg-slate-800 hover:bg-slate-700 text-cyan-300 border border-slate-700 transition">
-                                <i data-lucide="${isDesktopMode ? 'smartphone' : 'monitor'}" class="w-3.5 h-3.5"></i>
-                                ${isDesktopMode ? 'Switch to Mobile View' : 'Switch to Desktop Wide View'}
-                            </button>
-                        </div>
+                        <p class="text-slate-400 text-xs font-semibold uppercase tracking-widest mt-1 mb-5">Savings & Loan Management Portal</p>
 
                         <div class="space-y-6 text-left">
                             <div class="bg-slate-800/40 p-4 rounded-2xl border border-slate-700/50">
@@ -842,12 +837,10 @@
                 ...(Array.isArray(appData.adminAccounts) ? appData.adminAccounts : []),
                 ...defaultAdminAccounts
             ];
-
             let matched = candidatePool.find(acc =>
                 String(acc.username || "").trim().toLowerCase() === u.toLowerCase() &&
                 String(acc.password || "").trim() === p
             );
-
             if (!matched && appData.adminCreds) {
                 if (
                     String(appData.adminCreds.username || "").trim().toLowerCase() === u.toLowerCase() &&
@@ -875,7 +868,6 @@
                 savedLoginPassDraft = p;
 
                 const matched = findMatchedAdminAccount(u, p);
-
                 if (!matched) {
                     showEmergencyUnlockButton = false;
                     const candidatePool = [
@@ -957,6 +949,7 @@
                 appData.activeTab = 'dashboard';
                 sessionState.currentUser = appData.currentUser;
                 sessionState.activeTab = appData.activeTab;
+                sessionState.viewMode = 'desktop';
                 sessionStorage.setItem(SESSION_KEY, JSON.stringify(sessionState));
 
                 if (forceEmergencyUnlock && validLock) {
@@ -964,6 +957,7 @@
                 } else {
                     recordActivityLog("Settings", `Logged in (${normalizedMatched.displayName} - ${normalizedMatched.adminLevel === 'main' ? 'Main Admin' : 'Co-Admin'})`);
                 }
+
                 saveAppData();
             } catch (err) {
                 console.error("Login error:", err);
@@ -993,8 +987,8 @@
                 const freshToken = `sess_${nowMs}_${Math.floor(Math.random() * 1000000)}`;
                 appData.currentUser.sessionToken = freshToken;
                 sessionState.currentUser = appData.currentUser;
+                sessionState.viewMode = 'desktop';
                 sessionStorage.setItem(SESSION_KEY, JSON.stringify(sessionState));
-
                 appData.activeAdminSession = {
                     active: true,
                     sessionToken: freshToken,
@@ -1017,17 +1011,16 @@
             const pinInput = document.getElementById('memberPin').value.trim();
             if (!name) { alert('Kripya apna naam select karein.'); return; }
             if (!pinInput) { alert('Kripya apna personal PIN dalein.'); return; }
-
             const memberObj = appData.members.find(m => m.name === name);
             if (!memberObj || String(memberObj.pin || "").trim() !== pinInput) {
                 alert('Galat PIN! Aap sirf apna account hi apne PIN se khol sakte hain.');
                 return;
             }
-
             loginErrorMessage = "";
             showEmergencyUnlockButton = false;
             appData.currentUser = { role: 'member', name: memberObj.name, memberId: memberObj.id };
             appData.activeTab = 'dashboard';
+            sessionState.viewMode = 'mobile';
             saveSessionOnly();
         }
         window.handleMemberLogin = handleMemberLogin;
@@ -1036,10 +1029,9 @@
             const wasAdmin = appData.currentUser && appData.currentUser.role === "admin";
             const leavingAdminName = wasAdmin ? getActiveAdminName(appData.currentUser) : "";
             const leavingToken = wasAdmin ? appData.currentUser.sessionToken : null;
-
             loginErrorMessage = "";
             showEmergencyUnlockButton = false;
-
+            sessionState.viewMode = "mobile";
             if (wasAdmin) {
                 if (!appData.activeAdminSession || appData.activeAdminSession.sessionToken === leavingToken) {
                     appData.activeAdminSession = null;
@@ -1059,8 +1051,6 @@
             const isAdmin = isAnyAdminUser();
             const isMainAdmin = isMainAdminUser();
             const activeAdminLabel = getActiveAdminName();
-            const isDesktopMode = sessionState.viewMode === "desktop";
-
             const mainAcc = appData.adminAccounts[0] || defaultAdminAccounts[0];
             const coAcc1 = appData.adminAccounts[1] || defaultAdminAccounts[1];
             const coAcc2 = appData.adminAccounts[2] || defaultAdminAccounts[2];
@@ -1077,7 +1067,6 @@
                             <p class="text-[11px] text-slate-400">${isAdmin ? (isMainAdmin ? '👑 Main Admin: ' + escapeAttr(activeAdminLabel) : '🛡️ Co-Admin: ' + escapeAttr(activeAdminLabel)) : '🔒 Member: ' + escapeAttr(appData.currentUser.name)}${isMainAdmin ? ` <span class="text-indigo-300 font-semibold">• ${escapeAttr(cycleInfo.cycleLabel)} (${cycleInfo.targetMonths}M)</span>` : ''}</p>
                         </div>
                     </div>
-
                     <div class="flex flex-wrap gap-2 items-center">
                         <button onclick="setTab('dashboard')" class="px-3.5 py-2 rounded-xl text-xs font-medium transition ${appData.activeTab === 'dashboard' ? 'bg-indigo-600 text-white shadow-lg shadow-indigo-600/30' : 'bg-slate-800 text-slate-300 hover:bg-slate-700'}">Dashboard</button>
                         <button onclick="setTab('members')" class="px-3.5 py-2 rounded-xl text-xs font-medium transition ${appData.activeTab === 'members' ? 'bg-indigo-600 text-white shadow-lg shadow-indigo-600/30' : 'bg-slate-800 text-slate-300 hover:bg-slate-700'}">${isAdmin ? 'Members' : 'My Profile'}</button>
@@ -1087,10 +1076,6 @@
                         <button onclick="setTab('queries')" class="px-3.5 py-2 rounded-xl text-xs font-medium transition ${appData.activeTab === 'queries' ? 'bg-indigo-600 text-white shadow-lg shadow-indigo-600/30' : 'bg-slate-800 text-slate-300 hover:bg-slate-700'}">Chat</button>
                         ${isMainAdmin ? `<button onclick="setTab('activity')" class="px-3.5 py-2 rounded-xl text-xs font-medium transition ${appData.activeTab === 'activity' ? 'bg-amber-500 text-slate-950 font-bold shadow-lg shadow-amber-500/30' : 'bg-amber-500/15 text-amber-300 border border-amber-500/30 hover:bg-amber-500 hover:text-slate-950'}">📋 Activity Log</button>` : ''}
                         ${isMainAdmin ? `<button onclick="clearActiveAdminLockFromDashboard()" class="px-3 py-2 rounded-xl text-xs font-medium bg-amber-600/20 text-amber-300 border border-amber-500/30 hover:bg-amber-500 hover:text-slate-950 transition" title="Emergency Unlock Active Admin Lock">🔓 Emergency Unlock</button>` : ''}
-                        <button onclick="toggleViewMode()" class="px-3 py-2 rounded-xl text-xs font-medium bg-cyan-600/20 text-cyan-300 border border-cyan-500/30 hover:bg-cyan-600 hover:text-white transition flex items-center gap-1.5" title="Toggle Desktop / Mobile Screen Layout">
-                            <i data-lucide="${isDesktopMode ? 'smartphone' : 'monitor'}" class="w-4 h-4"></i>
-                            ${isDesktopMode ? 'Mobile View' : 'Desktop View'}
-                        </button>
                         ${isMainAdmin ? `<button onclick="openSettingsModal()" class="p-2 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-xl transition" title="Main Admin Settings"><i data-lucide="settings" class="w-5 h-5"></i></button>` : ''}
                         <button onclick="logout()" class="px-3 py-2 bg-rose-600/20 text-rose-400 hover:bg-rose-600 hover:text-white rounded-xl text-xs font-medium transition flex items-center gap-1" title="Logout & Release Lock"><i data-lucide="log-out" class="w-4 h-4"></i> Logout</button>
                     </div>
@@ -1271,6 +1256,7 @@
             appData.activeTab = tab === "deadline" ? "dashboard" : tab;
             saveSessionOnly();
         }
+
         function openSettingsModal() {
             if (!isMainAdminUser()) { alert('Sirf Main Admin hi Settings khol sakta hai!'); return; }
             const sel = document.getElementById('loanContactAdminSelect');
@@ -1314,6 +1300,7 @@
             appData.cycleConfig.cycleLabel = label;
             appData.cycleConfig.startMonth = startM;
             appData.cycleConfig.targetMonths = targetM;
+
             recordActivityLog("Settings", `Updated Cycle Config: ${label}, Start ${formatMonthMMYYYY(startM)}, Target ${targetM} months`);
             saveAppData();
             renderCycleSettlementPreviewBox();
@@ -1396,6 +1383,7 @@
 
             const cfg = appData.cycleConfig;
             const settledOnDate = new Date().toISOString().split('T')[0];
+
             if (!confirm(`Kya aap "${cfg.cycleLabel}" (${cfg.targetMonths}M target) ko settle karna chahte hain?\n\nTotal Payout Fund: ₹${summary.grandTotalFund}\nIske baad Cycle ${cfg.cycleNumber + 1} sabke liye 0 se start hoga aur Admin Cash bhi ₹0 ho jayega.`)) {
                 return;
             }
@@ -1427,12 +1415,11 @@
                 startMonth: nextStartMonth,
                 targetMonths: cfg.targetMonths
             };
-            appData.currentMonth = nextStartMonth;
 
+            appData.currentMonth = nextStartMonth;
             appData.savings = {};
             appData.loans = [];
             appData.expenses = [];
-
             appData.adminBalances = (appData.adminBalances || []).map((b, idx) => ({
                 id: b.id || (idx + 1),
                 name: b.name,
@@ -1463,8 +1450,8 @@
             } else {
                 targetIdx = appData.completedCycles.findIndex(c => String(c.id) === String(indexOrId));
             }
-
             if (targetIdx === -1) return;
+
             const targetItem = appData.completedCycles[targetIdx];
             const labelText = targetItem && targetItem.cycleLabel ? targetItem.cycleLabel : `Entry #${targetIdx + 1}`;
 
@@ -1525,7 +1512,6 @@
             if (!isMainAdminUser()) return "";
             const logs = Array.isArray(appData.activityLogs) ? appData.activityLogs : [];
             const categories = ["ALL", "Admin Amount", "Member", "Savings", "Loan", "Penalty", "Settings", "Chat"];
-
             const filteredLogs = logs.filter(item => {
                 const catMatch = activityFilterCategory === "ALL" || item.category === activityFilterCategory;
                 const q = activitySearchQuery.trim().toLowerCase();
@@ -1688,12 +1674,10 @@
             const idVal = document.getElementById('editAdminBalanceId').value;
             const nameVal = document.getElementById('adminBalanceName').value.trim();
             const amountVal = parseFloat(document.getElementById('adminBalanceAmount').value);
-
             if (!nameVal || isNaN(amountVal)) {
                 alert('Kripya Admin ka naam aur valid amount bharein.');
                 return;
             }
-
             if (idVal) {
                 const entry = appData.adminBalances.find(a => a.id === parseInt(idVal));
                 if (entry) {
@@ -1710,7 +1694,6 @@
                 appData.adminBalances.push({ id: newId, name: nameVal, amount: amountVal });
                 recordActivityLog("Admin Amount", `Added Admin Balance: ${nameVal} with ₹${amountVal}`);
             }
-
             closeAdminBalanceModal();
             saveAppData();
         }
@@ -1773,6 +1756,7 @@
 
             const contactAdminName = getLoanContactAdminName();
             recordActivityLog("Settings", `Updated Main Admin (${newName}), Co-Admins (${co1Name}, ${co2Name}), and Loan Contact Admin (${contactAdminName})`);
+
             alert('Main Admin & Co-Admins settings updated & synced to cloud!');
             closeSettingsModal();
             saveAppData();
@@ -1783,13 +1767,11 @@
             const fileName = `Amari_Bachat_Suraksha_Backup_${new Date().toISOString().split('T')[0]}.json`;
             const blob = new Blob([jsonText], { type: "application/json" });
             const url = URL.createObjectURL(blob);
-
             const dlAnchor = document.createElement("a");
             dlAnchor.href = url;
             dlAnchor.download = fileName;
             document.body.appendChild(dlAnchor);
             dlAnchor.click();
-
             setTimeout(() => {
                 document.body.removeChild(dlAnchor);
                 URL.revokeObjectURL(url);
@@ -1804,10 +1786,8 @@
                 alert('Kripya pehle ek JSON backup file select karein!');
                 return;
             }
-
             const file = fileInput.files[0];
             const reader = new FileReader();
-
             reader.onload = function(event) {
                 try {
                     const importedData = JSON.parse(event.target.result);
@@ -1834,7 +1814,6 @@
                     alert('JSON file read karne mein error aayi hai: ' + error.message);
                 }
             };
-
             reader.readAsText(file);
         }
 
@@ -1858,7 +1837,6 @@
                     "Interest Paid (Rs)": mInterestPaid
                 };
             });
-
             const ws = XLSX.utils.json_to_sheet(data);
             const wb = XLSX.utils.book_new();
             XLSX.utils.book_append_sheet(wb, ws, "Annual Audit Summary");
@@ -1897,6 +1875,7 @@
             let totalSavingsCount = 0;
             let totalSavings = 0;
             let savingsRows = [];
+
             Object.keys(appData.savings || {}).sort().forEach(k => {
                 const info = getSavingsEntryDetails(appData.savings[k]);
                 if (!info.paid) return;
@@ -1906,10 +1885,8 @@
                 let formattedMonth = formatMonthMMYYYY(rawMonthKey);
                 let member = appData.members.find(x => x.id === mId);
                 let mName = member ? member.name : `Member #${mId}`;
-
                 totalSavingsCount += info.monthsCredited;
                 totalSavings += info.totalAmount;
-
                 if (info.advanceMonths > 0) {
                     savingsRows.push([mName, formattedMonth, `1 Paid + ${info.advanceMonths} Adv @ Rs.${info.rate}`, `Rs. ${info.totalAmount}`]);
                 } else {
@@ -1956,6 +1933,7 @@
                 let amt = parseFloat(e.amount) || 0;
                 return e.type === "Income" ? acc + amt : acc - amt;
             }, 0);
+
             let netTotalFund = totalSavings + totalInterest + totalPenaltiesNet;
             let availableCash = netTotalFund - activeLoansTotal;
 
@@ -2199,7 +2177,6 @@
             }
 
             let totalSavings = savingsStats.totalAmount;
-
             let totalInterest = 0;
             appData.loans.forEach(l => { (l.repayments || []).forEach(r => { if (r.type === 'Interest') totalInterest += r.amount; }); });
             let activeLoansTotal = appData.loans.filter(l => !l.deleted && l.status === 'Active').reduce((acc, l) => {
@@ -2209,7 +2186,6 @@
             let totalPenaltiesNet = appData.expenses.reduce((acc, e) => e.type === 'Income' ? acc + e.amount : acc - e.amount, 0);
             let netTotalFund = totalSavings + totalInterest + totalPenaltiesNet;
             let availableCash = netTotalFund - activeLoansTotal;
-
             const totalAdminsAmount = appData.adminBalances.reduce((sum, a) => sum + (parseFloat(a.amount) || 0), 0);
 
             return `
@@ -2404,16 +2380,13 @@
             const parsed = parseFloat(rawValue);
             const member = appData.members.find(m => m.id === memberId);
             if (!member) return;
-
             if (isNaN(parsed) || parsed <= 0) {
                 alert('Kripya 0 se bada valid amount dalein (e.g. 500 ya 1000).');
                 render();
                 return;
             }
-
             const oldRate = getMemberMonthlyRate(member);
             if (oldRate === parsed) return;
-
             member.monthlyAmount = parsed;
             recordActivityLog("Member", `Updated ${member.name}'s next monthly saving amount: ₹${oldRate} -> ₹${parsed} (Previous paid entries unchanged)`);
             saveAppData();
@@ -2463,7 +2436,6 @@
                                     let statusText = res.type === 'Advance Adjusted'
                                         ? `PAID (Adv ₹${res.amountPaid})`
                                         : (isPaid ? `PAID (₹${res.amountPaid})` : `PENDING (₹${currentRate})`);
-
                                     let totalAmount = savingsStats.memberAmountMap[m.id] || 0;
 
                                     return `
@@ -2554,6 +2526,7 @@
             let savingsHistoryRows = [];
             let memberTotalPaidMonths = 0;
             let totalSavings = 0;
+
             Object.keys(appData.savings || {}).sort().forEach(k => {
                 if (k.endsWith(`_${m.id}`)) {
                     const info = getSavingsEntryDetails(appData.savings[k]);
@@ -2563,7 +2536,6 @@
                     let formattedMonth = formatMonthMMYYYY(parts.join("_"));
                     memberTotalPaidMonths += info.monthsCredited;
                     totalSavings += info.totalAmount;
-
                     if (info.advanceMonths > 0) {
                         savingsHistoryRows.push([formattedMonth, `Paid + ${info.advanceMonths} Adv @ Rs.${info.rate}`, `Rs. ${info.totalAmount}`]);
                     } else {
@@ -2600,6 +2572,7 @@
             });
 
             let afterSavingsY = (doc.lastAutoTable && doc.lastAutoTable.finalY) ? doc.lastAutoTable.finalY + 10 : 105;
+
             doc.setFontSize(12);
             doc.setTextColor(15, 23, 42);
             doc.text("Loan Repayment History", 14, afterSavingsY);
@@ -2634,7 +2607,6 @@
             const rate = getMemberMonthlyRate(member || id);
             const key = `${appData.currentMonth}_${id}`;
             const currentDetails = getSavingsEntryDetails(appData.savings[key]);
-
             if (currentDetails.paid) {
                 appData.savings[key] = false;
                 recordActivityLog("Savings", `${mLabel} (${formatMonthMMYYYY(appData.currentMonth)}) savings marked as PENDING (Cleared ₹${currentDetails.totalAmount})`);
@@ -2682,7 +2654,6 @@
             const rate = getMemberMonthlyRate(member || id);
             const totalMonths = 1 + advMonths;
             const totalAmt = totalMonths * rate;
-
             let key = `${appData.currentMonth}_${id}`;
             appData.savings[key] = {
                 paid: true,
@@ -2698,7 +2669,6 @@
 
         function openMemberModal(id = null) {
             if (!isAnyAdminUser()) return;
-
             if (id) {
                 let m = appData.members.find(x => x.id === id);
                 document.getElementById('editMemberId').value = m.id;
@@ -2719,9 +2689,7 @@
             }
             document.getElementById('memberModal').classList.remove('hidden');
         }
-
         function closeMemberModal() { document.getElementById('memberModal').classList.add('hidden'); }
-
         function saveMemberData() {
             if (!isAnyAdminUser()) return;
             let id = document.getElementById('editMemberId').value;
@@ -2757,7 +2725,6 @@
             closeMemberModal();
             saveAppData();
         }
-
         function deleteMember(id, name) {
             if (!isMainAdminUser()) { alert('Sirf Main Admin hi member delete kar sakta hai!'); return; }
             if (confirm(`Kya aap "${name}" ko delete karna chahte hain?`)) {
@@ -2845,7 +2812,6 @@
             if (!isMainAdminUser()) { alert('Sirf Main Admin hi repayment entry delete kar sakta hai!'); return; }
             const loan = appData.loans.find(l => l.id === loanId);
             if (!loan || !Array.isArray(loan.repayments)) return;
-
             if (!confirm('Kya aap is repayment entry ko delete karna chahte hain?')) return;
 
             let removedEntry = null;
@@ -2873,7 +2839,6 @@
             if (!isMainAdminUser()) { alert('Sirf Main Admin hi loan edit kar sakta hai!'); return; }
             const loan = appData.loans.find(l => l.id === id);
             if (!loan) return;
-
             const repaidPrincipal = (loan.repayments || []).reduce((sum, r) => r.type === 'Principal' ? sum + r.amount : sum, 0);
             const repaidInterest = (loan.repayments || []).reduce((sum, r) => r.type === 'Interest' ? sum + r.amount : sum, 0);
 
@@ -3041,7 +3006,6 @@
                                     ${deletedLoansList.map(l => {
                                         const repaidPrincipal = (l.repayments || []).reduce((sum, r) => r.type === 'Principal' ? sum + r.amount : sum, 0);
                                         const repaidInterest = (l.repayments || []).reduce((sum, r) => r.type === 'Interest' ? sum + r.amount : sum, 0);
-
                                         return `
                                             <tr class="hover:bg-slate-800/40 transition opacity-85">
                                                 <td class="p-3 font-semibold text-white">${escapeAttr(l.memberName)}</td>
@@ -3177,7 +3141,6 @@
             if (appData.members.length > 0) checkLoanEligibility(appData.members[0].name);
         }
         function closeLoanModal() { document.getElementById('loanModal').classList.add('hidden'); }
-
         function checkLoanEligibility(memberName) {
             const savingsStats = getAllSavingsStats();
             let member = appData.members.find(m => m.name === memberName);
@@ -3185,7 +3148,6 @@
             let maxLimit = totalSavings * 3;
             document.getElementById('eligibilityNotice').innerHTML = `💡 <b>Eligibility:</b> ${escapeAttr(memberName)} ki total savings ₹${totalSavings} hai. Max recommended loan limit: <b>₹${maxLimit}</b> (3x)`;
         }
-
         function saveNewLoan() {
             if (!isAnyAdminUser()) return;
             let memberName = document.getElementById('loanMember').value;
@@ -3199,7 +3161,6 @@
             closeLoanModal();
             saveAppData();
         }
-
         function openRepaymentModal(id) { 
             if (!isAnyAdminUser()) return;
             const loan = appData.loans.find(l => l.id === id);
@@ -3233,6 +3194,7 @@
                 const todayStr = new Date().toISOString().split('T')[0];
                 const stampBase = Date.now();
                 const partsDesc = [];
+
                 if (principalAmt > 0) {
                     loan.repayments.push({ id: `${stampBase}_p`, date: todayStr, amount: principalAmt, type: 'Principal' });
                     partsDesc.push(`Principal ₹${principalAmt}`);
@@ -3241,6 +3203,7 @@
                     loan.repayments.push({ id: `${stampBase}_i`, date: todayStr, amount: interestAmt, type: 'Interest' });
                     partsDesc.push(`Interest ₹${interestAmt}`);
                 }
+
                 const repaidPrincipal = loan.repayments.reduce((sum, r) => r.type === 'Principal' ? sum + r.amount : sum, 0);
                 if (loan.amount - repaidPrincipal <= 0) loan.status = 'Settled';
                 recordActivityLog("Loan", `Recorded repayment on Loan #${loan.id} (${loan.memberName}): ${partsDesc.join(" + ")}`);
@@ -3248,7 +3211,6 @@
             closeRepaymentModal();
             saveAppData();
         }
-
         function downloadPDFReceipt(loanId) {
             let loan = appData.loans.find(l => l.id === loanId);
             if (!loan) return;
@@ -3281,7 +3243,6 @@
             const isMainAdmin = isMainAdminUser();
             const memberName = isAdmin ? null : appData.currentUser.name;
             const expensesList = isAdmin ? appData.expenses : appData.expenses.filter(e => e.title.includes(memberName));
-
             const totalIncome = expensesList.reduce((s, e) => e.type === 'Income' ? s + (parseFloat(e.amount) || 0) : s, 0);
             const totalExpense = expensesList.reduce((s, e) => e.type === 'Expense' ? s + (parseFloat(e.amount) || 0) : s, 0);
             const netBalance = totalIncome - totalExpense;
@@ -3423,7 +3384,6 @@
             const amount = parseFloat(document.getElementById('expAmount').value);
             const date = document.getElementById('expDate').value || new Date().toISOString().split('T')[0];
             const type = document.getElementById('expType').value;
-
             if (!title || isNaN(amount)) { alert('Sabhi fields bharein.'); return; }
 
             if (editIdRaw) {
